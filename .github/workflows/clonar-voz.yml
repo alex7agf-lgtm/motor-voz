@@ -1,0 +1,110 @@
+name: Clonar voz (Chatterbox em CPU, varias maquinas)
+# Seguranca (repositorio publico):
+#  - so roda por workflow_dispatch (nunca por pull_request de fork) e so para o dono do repo;
+#  - referencias, textos e audios entram e saem pelo Google Drive (rclone + secrets);
+#    nada disso e versionado, vira artifact ou aparece no log (rclone -q, script sem texto).
+on:
+  workflow_dispatch:
+    inputs:
+      pedido:
+        description: 'Nome da pasta do pedido no Drive (dentro de motor-voz/pedidos)'
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: clonar-voz-${{ inputs.pedido }}
+  cancel-in-progress: false
+env:
+  PEDIDO: ${{ inputs.pedido }}
+jobs:
+  preparar:
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    outputs:
+      lista: ${{ steps.m.outputs.lista }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validar nome do pedido
+        run: |
+          [[ "$PEDIDO" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || { echo "::error::nome de pedido invalido"; exit 1; }
+      - uses: ./.github/actions/rclone
+        with:
+          conf: ${{ secrets.RCLONE_GDRIVE_CONF }}
+      - id: m
+        env:
+          DEST: ${{ secrets.RCLONE_GDRIVE_DEST }}
+        run: |
+          set -euo pipefail
+          rclone copyto -q "${DEST}/motor-voz/pedidos/${PEDIDO}/pedido.json" pedido.json
+          python3 -c "import json;p=json.load(open('pedido.json'));n=max(1,min(20,int(p.get('partes',8))));print('lista='+json.dumps(list(range(n))))" >> "$GITHUB_OUTPUT"
+          rm -f pedido.json
+  gerar:
+    needs: preparar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ${{ fromJSON(needs.preparar.outputs.lista) }}
+    env:
+      OMP_NUM_THREADS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Modelo em cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: chatterbox-mtl-0.1.7
+      - name: Instalar (PyTorch CPU)
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - uses: ./.github/actions/rclone
+        with:
+          conf: ${{ secrets.RCLONE_GDRIVE_CONF }}
+      - name: Gerar parte ${{ matrix.parte }}
+        env:
+          DEST: ${{ secrets.RCLONE_GDRIVE_DEST }}
+          N: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          rclone copy -q "${DEST}/motor-voz/pedidos/${PEDIDO}" "$RUNNER_TEMP/pedido"
+          python scripts/clonar.py "$RUNNER_TEMP/pedido" ${{ matrix.parte }} "$N" "$RUNNER_TEMP/trechos"
+          rclone copy -q "$RUNNER_TEMP/trechos" "${DEST}/motor-voz/_tmp/${{ github.run_id }}"
+          rm -rf "$RUNNER_TEMP/pedido" "$RUNNER_TEMP/trechos"
+  juntar:
+    needs: [preparar, gerar]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: ./.github/actions/rclone
+        with:
+          conf: ${{ secrets.RCLONE_GDRIVE_CONF }}
+      - name: Juntar e entregar no Drive
+        env:
+          DEST: ${{ secrets.RCLONE_GDRIVE_DEST }}
+        run: |
+          set -euo pipefail
+          T="$RUNNER_TEMP"
+          rclone copy -q "${DEST}/motor-voz/pedidos/${PEDIDO}" "$T/pedido"
+          rclone copy -q "${DEST}/motor-voz/_tmp/${{ github.run_id }}" "$T/trechos"
+          python3 scripts/juntar.py "$T/pedido" "$T/trechos" "$T/saida"
+          SAIDA=$(python3 -c "import json;print(json.load(open('$T/pedido/pedido.json')).get('pasta_drive','motor-voz/saidas/$PEDIDO'))")
+          rclone copy -q "$T/saida" "${DEST}/${SAIDA}"
+          rclone purge -q "${DEST}/motor-voz/_tmp/${{ github.run_id }}"
+          rm -rf "$T/pedido" "$T/trechos" "$T/saida"
+          echo "Entregue."

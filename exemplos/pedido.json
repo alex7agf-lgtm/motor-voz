@@ -1,0 +1,8 @@
+{
+  "texto": "texto.txt",
+  "referencia": "ref.wav",
+  "partes": 8,
+  "tom_semitons": 0,
+  "timbre_semitons": 0,
+  "pasta_drive": "motor-voz/saidas/exemplo"
+}

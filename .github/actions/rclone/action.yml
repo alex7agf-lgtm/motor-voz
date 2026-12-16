@@ -1,0 +1,19 @@
+name: rclone
+description: Instala o rclone e grava a configuracao do Drive (vinda de secret) sem mostrar no log
+inputs:
+  conf:
+    description: conteudo do rclone.conf
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CONF: ${{ inputs.conf }}
+      run: |
+        set -euo pipefail
+        test -n "${CONF:-}" || { echo "::error::secret RCLONE_GDRIVE_CONF ausente"; exit 1; }
+        command -v rclone >/dev/null 2>&1 || curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+        mkdir -p "$HOME/.config/rclone"
+        printf '%s\n' "$CONF" > "$HOME/.config/rclone/rclone.conf"
+        chmod 600 "$HOME/.config/rclone/rclone.conf"

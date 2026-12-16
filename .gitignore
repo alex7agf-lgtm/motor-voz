@@ -1,0 +1,8 @@
+*.wav
+*.mp3
+*.flac
+*.m4a
+pedido/
+trechos/
+saida/
+__pycache__/
