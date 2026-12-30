@@ -78,6 +78,14 @@ def main() -> int:
     texto = ROOT / pedido["texto"]
     REF = ROOT / pedido.get("referencia", "ref.wav")
     PULAR.extend(pedido.get("pular_arquivos", []))
+    # Ajuste opcional por pedido (sem ele, fica o padrão de sempre): {"exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8}
+    for k, v in (pedido.get("ajuste") or {}).items():
+        if k not in AJUSTE:
+            raise SystemExit(f"ajuste desconhecido: {k} (use {', '.join(AJUSTE)})")
+        v = float(v)
+        if not (0 <= v <= (1.5 if k == "exaggeration" else 1.0 if k == "cfg_weight" else 1.5)):
+            raise SystemExit(f"ajuste fora da faixa: {k}={v}")
+        AJUSTE[k] = v
     out.mkdir(parents=True, exist_ok=True)
     lista = blocos(entrada(texto))
     meus = dividir(lista, total)[parte]

@@ -34,6 +34,7 @@ Secrets necessários: `RCLONE_GDRIVE_CONF` (conteúdo do rclone.conf) e `RCLONE_
 | `timbre_semitons` | "corpo" da voz sem mudar altura nem ritmo (−2 a +2 já muda bem) |
 | `pasta_drive` | onde entregar, relativo a `<DEST>` |
 | `pular_arquivos` | arquivos do .json que não precisam ser gerados |
+| `ajuste` | opcional: `{"exaggeration": 0.5, "cfg_weight": 0.5, "temperature": 0.8}`; sem ele vale 0,35 / 0,3 / 0,75 |
 
 Velocidade medida: ~13 s de CPU por segundo de voz em cada máquina de 2 núcleos.
 Com 20 máquinas, 45 min de narração saem em cerca de 40 min.
