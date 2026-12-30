@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Voz do Alex</string>
+    <string name="engine_name">Pocket TTS (on-device)</string>
+</resources>
